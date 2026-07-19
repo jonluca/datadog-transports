@@ -59,22 +59,31 @@ export class DataDogTransport {
    * Performs the actual sending of logs to datadog
    * @private
    */
-  private sendLogs({ logsToSend }: Omit<SendLogOpts, "apiInstance" | "options">) {
-    (async () => {
-      const retries = this.config.retries ?? 5;
-      for (let i = 0; i < retries; i++) {
-        try {
-          const params: LogsApiSubmitLogRequest = {
-            body: logsToSend, // Logs to send
-            contentEncoding: "gzip", // Encoding type
-          };
+  private async sendLogs({ logsToSend, bucketName }: Omit<SendLogOpts, "apiInstance" | "options">) {
+    const attempts = (this.config.retries ?? 5) + 1;
+    let lastError: unknown;
 
-          // Attempt to send logs via API
-          await this.apiInstance.submitLog(params);
-          return;
-        } catch {}
+    for (let attempt = 0; attempt < attempts; attempt++) {
+      try {
+        const params: LogsApiSubmitLogRequest = {
+          body: logsToSend, // Logs to send
+          contentEncoding: "gzip", // Encoding type
+        };
+
+        // Attempt to send logs via API
+        await this.apiInstance.submitLog(params);
+        if (this.config.onDebug) {
+          this.config.onDebug(`(${bucketName}) Sending ${logsToSend.length} logs to Datadog completed`);
+        }
+        return;
+      } catch (error) {
+        lastError = error;
       }
-    })();
+    }
+
+    if (this.config.onError) {
+      this.config.onError(lastError, logsToSend);
+    }
   }
 
   /**

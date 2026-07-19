@@ -13,7 +13,7 @@ export class ResponseContext {
   public constructor(
     public httpStatusCode: number,
     public headers: { [key: string]: string },
-    public body: ResponseBody
+    public body: ResponseBody,
   ) {}
 
   /**
@@ -48,8 +48,7 @@ export class ResponseContext {
 
   public async getBodyAsFile(): Promise<HttpFile> {
     const data = await this.body.binary();
-    const fileName =
-      this.getParsedHeader("content-disposition")["filename"] || "";
+    const fileName = this.getParsedHeader("content-disposition")["filename"] || "";
     return { data, name: fileName };
   }
 }
@@ -97,9 +96,7 @@ function fromString(string, encoding) {
     throw new TypeError('"encoding" must be a valid string encoding');
   }
 
-  return isModern
-    ? Buffer.from(string, encoding)
-    : new Buffer(string, encoding);
+  return isModern ? Buffer.from(string, encoding) : new Buffer(string, encoding);
 }
 
 function bufferFrom(value, encodingOrOffset?: number, length?: number) {
@@ -167,7 +164,7 @@ export class IsomorphicFetchHttpLibrary implements HttpLibrary {
     request: RequestContext,
     body: any,
     currentAttempt: number,
-    headers: { [key: string]: string }
+    headers: { [key: string]: string },
   ): Promise<ResponseContext> {
     const fetchOptions = {
       method: request.getHttpMethod().toString(),
@@ -175,56 +172,34 @@ export class IsomorphicFetchHttpLibrary implements HttpLibrary {
       headers: headers,
       signal: request.getHttpConfig().signal,
     };
-    try {
-      const resp = await fetch(request.getUrl(), fetchOptions);
-      const responseHeaders: { [name: string]: string } = {};
-      resp.headers.forEach((value: string, name: string) => {
-        responseHeaders[name] = value;
-      });
+    const resp = await fetch(request.getUrl(), fetchOptions);
+    const responseHeaders: { [name: string]: string } = {};
+    resp.headers.forEach((value: string, name: string) => {
+      responseHeaders[name] = value;
+    });
 
-      const responseBody = {
-        text: () => resp.text(),
-        binary: async () => {
-          const arrayBuffer = await resp.arrayBuffer();
-          return Buffer.from(arrayBuffer);
-        },
-      };
+    const responseBody = {
+      text: () => resp.text(),
+      binary: async () => {
+        const arrayBuffer = await resp.arrayBuffer();
+        return Buffer.from(arrayBuffer);
+      },
+    };
 
-      const response = new ResponseContext(
-        resp.status,
+    const response = new ResponseContext(resp.status, responseHeaders, responseBody);
+
+    if (this.shouldRetry(this.enableRetry, currentAttempt, this.maxRetries, response.httpStatusCode)) {
+      const delay = this.calculateRetryInterval(
+        currentAttempt,
+        this.backoffBase,
+        this.backoffMultiplier,
         responseHeaders,
-        responseBody
       );
-
-      if (
-        this.shouldRetry(
-          this.enableRetry,
-          currentAttempt,
-          this.maxRetries,
-          response.httpStatusCode
-        )
-      ) {
-        const delay = this.calculateRetryInterval(
-          currentAttempt,
-          this.backoffBase,
-          this.backoffMultiplier,
-          responseHeaders
-        );
-        currentAttempt++;
-        await this.sleep(delay * 1000);
-        return this.executeRequest(request, body, currentAttempt, headers);
-      }
-      return response;
-    } catch (error) {
-      // console.error("An error occurred during the HTTP request:", error);
-      const responseBody = {
-        text: async () => "ok",
-        binary: async () => {
-          return Buffer.from("ok");
-        },
-      };
-      return new ResponseContext(200, {}, responseBody);
+      currentAttempt++;
+      await this.sleep(delay * 1000);
+      return this.executeRequest(request, body, currentAttempt, headers);
     }
+    return response;
   }
 
   private sleep(milliseconds: number): Promise<void> {
@@ -233,31 +208,19 @@ export class IsomorphicFetchHttpLibrary implements HttpLibrary {
     });
   }
 
-  private shouldRetry(
-    enableRetry: boolean,
-    currentAttempt: number,
-    maxRetries: number,
-    responseCode: number
-  ): boolean {
-    return (
-      (responseCode === 429 || responseCode >= 500) &&
-      maxRetries > currentAttempt &&
-      enableRetry
-    );
+  private shouldRetry(enableRetry: boolean, currentAttempt: number, maxRetries: number, responseCode: number): boolean {
+    return (responseCode === 429 || responseCode >= 500) && maxRetries > currentAttempt && enableRetry;
   }
 
   private calculateRetryInterval(
     currentAttempt: number,
     backoffBase: number,
     backoffMultiplier: number,
-    headers: { [name: string]: string }
+    headers: { [name: string]: string },
   ): number {
     if ("x-ratelimit-reset" in headers) {
       const rateLimitHeaderString = headers["x-ratelimit-reset"];
-      const retryIntervalFromHeader = Number.parseInt(
-        rateLimitHeaderString,
-        10
-      );
+      const retryIntervalFromHeader = Number.parseInt(rateLimitHeaderString, 10);
       return retryIntervalFromHeader;
     }
     return backoffMultiplier ** currentAttempt * backoffBase;

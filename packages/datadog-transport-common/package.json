@@ -15,12 +15,12 @@
     }
   },
   "scripts": {
-    "test": "echo done",
+    "test": "vitest run",
     "build": "tsup src/index.ts",
     "clean": "rm -rf .turbo node_modules dist",
-    "format": "biome format src --write",
-    "lint": "biome lint src",
-    "lint:check": "biome check --apply-unsafe src",
+    "format": "biome format src test --write",
+    "lint": "biome lint src test",
+    "lint:check": "biome check --apply-unsafe src test",
     "typecheck": "tsc --noEmit"
   },
   "publishConfig": {
@@ -47,6 +47,7 @@
   },
   "devDependencies": {
     "tsconfig": "workspace:*",
-    "tsup": "^8.0.2"
+    "tsup": "^8.0.2",
+    "vitest": "^1.6.0"
   }
 }
